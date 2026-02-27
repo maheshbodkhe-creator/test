@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PONG</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+  :root {
+    --bg: #020408;
+    --court: #050d14;
+    --glow: #00f0ff;
+    --glow2: #ff006e;
+    --text: #e0faff;
+    --mid: #0a1a24;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Orbitron', monospace;
+    color: var(--text);
+    overflow: hidden;
+  }
+
+  /* Scanlines overlay */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.15) 2px,
+      rgba(0,0,0,0.15) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  h1 {
+    font-size: clamp(1.5rem, 4vw, 2.8rem);
+    font-weight: 900;
+    letter-spacing: 0.4em;
+    text-transform: uppercase;
+    color: var(--glow);
+    text-shadow: 0 0 20px var(--glow), 0 0 60px var(--glow), 0 0 120px rgba(0,240,255,0.3);
+    margin-bottom: 20px;
+    animation: flicker 6s infinite;
+  }
+
+  @keyframes flicker {
+    0%,95%,97%,100% { opacity: 1; }
+    96% { opacity: 0.7; }
+    98% { opacity: 0.85; }
+  }
+
+  .scoreboard {
+    display: flex;
+    gap: 60px;
+    margin-bottom: 16px;
+    align-items: center;
+  }
+
+  .score {
+    font-size: clamp(2rem, 6vw, 4rem);
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    transition: transform 0.1s;
+  }
+
+  .score.left { color: var(--glow); text-shadow: 0 0 20px var(--glow); }
+  .score.right { color: var(--glow2); text-shadow: 0 0 20px var(--glow2); }
+  .score.bump { transform: scale(1.4); }
+
+  .score-divider {
+    font-size: 2rem;
+    opacity: 0.3;
+  }
+
+  .canvas-wrapper {
+    position: relative;
+    border: 1px solid rgba(0,240,255,0.2);
+    box-shadow: 0 0 40px rgba(0,240,255,0.1), inset 0 0 60px rgba(0,0,0,0.8);
+  }
+
+  canvas {
+    display: block;
+    background: var(--court);
+  }
+
+  .info {
+    margin-top: 16px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.15em;
+    color: rgba(224,250,255,0.35);
+    text-align: center;
+    line-height: 1.8;
+  }
+
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(2,4,8,0.85);
+    backdrop-filter: blur(2px);
+    gap: 20px;
+    z-index: 10;
+  }
+
+  #overlay h2 {
+    font-size: clamp(1rem, 3vw, 1.8rem);
+    letter-spacing: 0.3em;
+    color: var(--text);
+    text-align: center;
+    padding: 0 20px;
+  }
+
+  #overlay .winner-text {
+    font-size: clamp(0.8rem, 2.5vw, 1.2rem);
+    color: var(--glow);
+    text-shadow: 0 0 20px var(--glow);
+    letter-spacing: 0.25em;
+  }
+
+  .btn {
+    font-family: 'Orbitron', monospace;
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    padding: 12px 36px;
+    background: transparent;
+    border: 1px solid var(--glow);
+    color: var(--glow);
+    cursor: pointer;
+    transition: all 0.2s;
+    box-shadow: 0 0 20px rgba(0,240,255,0.2);
+  }
+
+  .btn:hover {
+    background: var(--glow);
+    color: var(--bg);
+    box-shadow: 0 0 40px rgba(0,240,255,0.6);
+  }
+
+  #difficulty {
+    display: flex;
+    gap: 10px;
+  }
+
+  .diff-btn {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.1em;
+    padding: 8px 16px;
+    background: transparent;
+    border: 1px solid rgba(0,240,255,0.3);
+    color: rgba(0,240,255,0.6);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .diff-btn.active, .diff-btn:hover {
+    background: rgba(0,240,255,0.1);
+    border-color: var(--glow);
+    color: var(--glow);
+  }
+</style>
+</head>
+<body>
+
+<h1>PONG</h1>
+
+<div class="scoreboard">
+  <div class="score left" id="scoreL">0</div>
+  <div class="score-divider">:</div>
+  <div class="score right" id="scoreR">0</div>
+</div>
+
+<div class="canvas-wrapper">
+  <canvas id="c"></canvas>
+  <div id="overlay">
+    <h2 id="overlayTitle">SELECT DIFFICULTY</h2>
+    <div id="difficulty">
+      <button class="diff-btn active" data-diff="easy">EASY</button>
+      <button class="diff-btn" data-diff="medium">MEDIUM</button>
+      <button class="diff-btn" data-diff="hard">HARD</button>
+    </div>
+    <div class="winner-text" id="winnerText" style="display:none"></div>
+    <button class="btn" id="startBtn">START GAME</button>
+    <div style="font-family:'Share Tech Mono',monospace;font-size:0.65rem;letter-spacing:0.1em;color:rgba(224,250,255,0.3);text-align:center">
+      W/S or ↑/↓ to move
+    </div>
+  </div>
+</div>
+
+<div class="info">
+  PLAYER 1: W / S &nbsp;|&nbsp; PLAYER 2: ↑ / ↓ &nbsp;|&nbsp; FIRST TO 7 WINS
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+// Responsive canvas
+function resize() {
+  const maxW = Math.min(window.innerWidth - 40, 800);
+  const maxH = Math.min(window.innerHeight - 220, 500);
+  const aspect = 8/5;
+  let w = maxW, h = maxW / aspect;
+  if (h > maxH) { h = maxH; w = h * aspect; }
+  canvas.width = Math.floor(w);
+  canvas.height = Math.floor(h);
+}
+resize();
+window.addEventListener('resize', () => { resize(); resetBall(); });
+
+const W = () => canvas.width;
+const H = () => canvas.height;
+
+const PAD_W = () => Math.max(8, W() * 0.012);
+const PAD_H = () => Math.max(60, H() * 0.22);
+const PAD_MARGIN = () => W() * 0.03;
+const BALL_R = () => Math.max(5, W() * 0.01);
+
+const WINNING_SCORE = 7;
+
+const diffs = {
+  easy:   { speed: 0.6, aiReaction: 0.045, aiError: 40 },
+  medium: { speed: 0.8, aiReaction: 0.07,  aiError: 18 },
+  hard:   { speed: 1.0, aiReaction: 0.12,  aiError: 4  },
+};
+let currentDiff = 'easy';
+
+let state = {
+  running: false,
+  scoreL: 0,
+  scoreR: 0,
+  padL: { y: 0.5 },
+  padR: { y: 0.5 },
+  ball: { x: 0.5, y: 0.5, vx: 0, vy: 0 },
+  keys: {},
+  aiTarget: 0.5,
+  particles: [],
+};
+
+function resetBall(dir = 1) {
+  const d = diffs[currentDiff];
+  const angle = (Math.random() * 0.5 - 0.25) + (Math.random() < 0.5 ? 0.15 : -0.15);
+  const speed = d.speed * 0.007;
+  state.ball = {
+    x: 0.5, y: 0.5,
+    vx: Math.cos(angle) * speed * dir,
+    vy: Math.sin(angle) * speed,
+  };
+}
+
+function startGame() {
+  state.scoreL = 0;
+  state.scoreR = 0;
+  state.padL.y = 0.5;
+  state.padR.y = 0.5;
+  state.particles = [];
+  document.getElementById('scoreL').textContent = 0;
+  document.getElementById('scoreR').textContent = 0;
+  document.getElementById('overlay').style.display = 'none';
+  state.running = true;
+  resetBall(Math.random() < 0.5 ? 1 : -1);
+}
+
+// Controls
+document.addEventListener('keydown', e => { state.keys[e.key] = true; });
+document.addEventListener('keyup', e => { state.keys[e.key] = false; });
+
+// Buttons
+document.getElementById('startBtn').addEventListener('click', startGame);
+
+document.querySelectorAll('.diff-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentDiff = btn.dataset.diff;
+  });
+});
+
+function spawnParticles(x, y, color) {
+  for (let i = 0; i < 18; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = (Math.random() * 0.004 + 0.001);
+    state.particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 1,
+      color,
+      r: Math.random() * 3 + 1,
+    });
+  }
+}
+
+function bumpScore(side) {
+  const el = document.getElementById('score' + side);
+  el.classList.remove('bump');
+  void el.offsetWidth;
+  el.classList.add('bump');
+  setTimeout(() => el.classList.remove('bump'), 200);
+}
+
+function update() {
+  if (!state.running) return;
+
+  const d = diffs[currentDiff];
+  const padH = PAD_H() / H();
+  const padSpeed = 0.018;
+
+  // Player left (W/S)
+  if (state.keys['w'] || state.keys['W']) state.padL.y -= padSpeed;
+  if (state.keys['s'] || state.keys['S']) state.padL.y += padSpeed;
+  state.padL.y = Math.max(padH/2, Math.min(1 - padH/2, state.padL.y));
+
+  // Player right (arrows) or AI
+  if (state.keys['ArrowUp']) state.padR.y -= padSpeed;
+  else if (state.keys['ArrowDown']) state.padR.y += padSpeed;
+  else {
+    // AI for right paddle
+    const targetY = state.ball.y + (Math.random() - 0.5) * d.aiError / H();
+    state.aiTarget += (targetY - state.aiTarget) * d.aiReaction;
+    state.padR.y += (state.aiTarget - state.padR.y) * 0.18;
+  }
+  state.padR.y = Math.max(padH/2, Math.min(1 - padH/2, state.padR.y));
+
+  // Ball movement
+  state.ball.x += state.ball.vx;
+  state.ball.y += state.ball.vy;
+
+  const br = BALL_R() / H();
+
+  // Top/bottom bounce
+  if (state.ball.y - br < 0) { state.ball.y = br; state.ball.vy *= -1; }
+  if (state.ball.y + br > 1) { state.ball.y = 1 - br; state.ball.vy *= -1; }
+
+  // Paddle collision helper
+  const padW_n = PAD_W() / W();
+  const padMargin_n = PAD_MARGIN() / W();
+  const ballR_n = BALL_R() / W();
+
+  function checkPaddle(padX, padY, isLeft) {
+    const halfH = padH / 2;
+    const inY = state.ball.y > padY - halfH && state.ball.y < padY + halfH;
+    if (!inY) return;
+    if (isLeft) {
+      const edge = padX + padW_n / W() * W() / W();
+      // use pixel coords
+    }
+    // pixel space
+    const bx = state.ball.x * W();
+    const by = state.ball.y * H();
+    const px = padX * W();
+    const py = padY * H();
+    const pw = PAD_W();
+    const ph = PAD_H();
+    const brp = BALL_R();
+
+    const inYp = by > py - ph/2 - brp && by < py + ph/2 + brp;
+    if (!inYp) return false;
+
+    if (isLeft) {
+      if (bx - brp < px + pw/2 && state.ball.vx < 0) {
+        state.ball.vx *= -1.06;
+        state.ball.vy += ((by - py) / (ph/2)) * 0.004;
+        state.ball.x = (px + pw/2 + brp) / W();
+        spawnParticles(state.ball.x, state.ball.y, '#00f0ff');
+        return true;
+      }
+    } else {
+      if (bx + brp > px - pw/2 && state.ball.vx > 0) {
+        state.ball.vx *= -1.06;
+        state.ball.vy += ((by - py) / (ph/2)) * 0.004;
+        state.ball.x = (px - pw/2 - brp) / W();
+        spawnParticles(state.ball.x, state.ball.y, '#ff006e');
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const padLx = padMargin_n + (PAD_W()/2) / W();
+  const padRx = 1 - padMargin_n - (PAD_W()/2) / W();
+
+  checkPaddle(padLx, state.padL.y, true);
+  checkPaddle(padRx, state.padR.y, false);
+
+  // Clamp ball speed
+  const spd = Math.sqrt(state.ball.vx**2 + state.ball.vy**2);
+  const maxSpd = 0.022 * d.speed;
+  if (spd > maxSpd) {
+    state.ball.vx = (state.ball.vx / spd) * maxSpd;
+    state.ball.vy = (state.ball.vy / spd) * maxSpd;
+  }
+
+  // Scoring
+  if (state.ball.x < 0) {
+    state.scoreR++;
+    document.getElementById('scoreR').textContent = state.scoreR;
+    bumpScore('R');
+    spawnParticles(0.05, state.ball.y, '#ff006e');
+    if (state.scoreR >= WINNING_SCORE) { endGame('PLAYER 2'); return; }
+    resetBall(1);
+  }
+  if (state.ball.x > 1) {
+    state.scoreL++;
+    document.getElementById('scoreL').textContent = state.scoreL;
+    bumpScore('L');
+    spawnParticles(0.95, state.ball.y, '#00f0ff');
+    if (state.scoreL >= WINNING_SCORE) { endGame('PLAYER 1'); return; }
+    resetBall(-1);
+  }
+
+  // Particles
+  state.particles.forEach(p => {
+    p.x += p.vx; p.y += p.vy;
+    p.life -= 0.035;
+    p.vy += 0.00008;
+  });
+  state.particles = state.particles.filter(p => p.life > 0);
+}
+
+function endGame(winner) {
+  state.running = false;
+  document.getElementById('overlayTitle').textContent = winner + ' WINS!';
+  document.getElementById('winnerText').style.display = 'block';
+  document.getElementById('winnerText').textContent = '— GAME OVER —';
+  document.getElementById('startBtn').textContent = 'PLAY AGAIN';
+  document.getElementById('overlay').style.display = 'flex';
+}
+
+function draw() {
+  const w = W(), h = H();
+  ctx.clearRect(0, 0, w, h);
+
+  // Court background
+  ctx.fillStyle = '#050d14';
+  ctx.fillRect(0, 0, w, h);
+
+  // Center line
+  ctx.setLineDash([h * 0.04, h * 0.03]);
+  ctx.strokeStyle = 'rgba(0,240,255,0.12)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(w/2, 0);
+  ctx.lineTo(w/2, h);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Center circle
+  ctx.strokeStyle = 'rgba(0,240,255,0.06)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(w/2, h/2, h * 0.15, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Paddles
+  function drawPad(x, y, color, glowColor) {
+    const pw = PAD_W(), ph = PAD_H();
+    const px = x * w - pw/2;
+    const py = y * h - ph/2;
+
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = glowColor;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, pw/2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // shine
+    const grad = ctx.createLinearGradient(px, py, px + pw, py);
+    grad.addColorStop(0, 'rgba(255,255,255,0.25)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw/2, ph, [pw/2, 0, 0, pw/2]);
+    ctx.fill();
+  }
+
+  const padMargin = PAD_MARGIN();
+  const padXL = (padMargin + PAD_W()/2) / w;
+  const padXR = 1 - (padMargin + PAD_W()/2) / w;
+
+  drawPad(padXL, state.padL.y, '#00f0ff', '#00f0ff');
+  drawPad(padXR, state.padR.y, '#ff006e', '#ff006e');
+
+  // Ball
+  if (state.running || state.particles.length) {
+    const bx = state.ball.x * w;
+    const by = state.ball.y * h;
+    const br = BALL_R();
+
+    ctx.shadowBlur = 30;
+    ctx.shadowColor = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Trail
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    for (let i = 1; i <= 4; i++) {
+      ctx.beginPath();
+      ctx.arc(bx - state.ball.vx * w * i * 3, by - state.ball.vy * h * i * 3, br * (1 - i*0.18), 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+
+  // Particles
+  state.particles.forEach(p => {
+    ctx.globalAlpha = p.life;
+    ctx.shadowBlur = 8;
+    ctx.shadowColor = p.color;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x * w, p.y * h, p.r * p.life, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+  ctx.shadowBlur = 0;
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
